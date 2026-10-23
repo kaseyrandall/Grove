@@ -24,6 +24,7 @@ struct ProfileView: View {
     @Environment(\.groveIsSpread) private var isSpread
     @Environment(\.groveFoldX) private var foldX
     @State private var section: ProfileSection = .achievements
+    @State private var tab: ProfileTab = .collection
 
     private var stats: PlayerStats { PlayerStats(catches: catches) }
 
@@ -41,25 +42,30 @@ struct ProfileView: View {
                     spreadLayout
                 } else {
                     ScrollView {
-                        PageTitle(title: "Profile") {
-                            PageTitleButton(systemImage: "gearshape.fill", label: "Settings") {
-                                showSettings = true
+                        VStack(alignment: .leading, spacing: 16) {
+                            profileTop
+                            ProfileStatTiles(stats: stats)
+                            ProfileTabPicker(selection: $tab)
+                            switch tab {
+                            case .collection:
+                                FavoriteFriendsCard(catches: catches) { showFavoritesPicker = true }
+                                ZoneGrid(catches: catches)
+                            case .activity:
+                                if !catches.isEmpty { ProfileActivityList(catches: catches) }
+                                achievementsCard
                             }
-                        }
-
-                        VStack(spacing: 20) {
-                            headerCard
-                            FavoriteFriendsCard(catches: catches) { showFavoritesPicker = true }
-                            if !catches.isEmpty { RecentFriendsCard(catches: catches) }
-                            achievementsCard
                             privacyFooter
+                                .frame(maxWidth: .infinity)
                             #if DEBUG
                             arenaCard
                             developerCard
                             #endif
                             versionLabel
+                                .frame(maxWidth: .infinity)
                         }
-                        .padding()
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+                        .padding(.bottom)
                     }
                     .statusBarFade()
                 }
@@ -217,7 +223,46 @@ struct ProfileView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    // MARK: Header
+    // MARK: Top (banner, avatar, name, story)
+
+    private var profileTop: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ProfileBanner(catches: catches) {
+                BannerButton(systemImage: "gearshape.fill", label: "Settings") { showSettings = true }
+            }
+            HStack(alignment: .bottom) {
+                Button { showLookPicker = true } label: {
+                    ProfileAvatar(emoji: profileEmoji, colorHex: profileColorHex)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 14)
+                Spacer()
+                Button { showLookPicker = true } label: {
+                    Label("Edit", systemImage: "pencil")
+                        .font(.system(.subheadline, design: .rounded, weight: .bold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 16)
+                        .frame(height: 40)
+                        .background(Capsule().fill(Theme.accent.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit profile")
+                .padding(.bottom, 4)
+            }
+            .padding(.top, -58)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(ProfileName.display(profileName))
+                    .font(.system(size: 30, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                ProfileStoryLine(catches: catches, alignment: .leading)
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    // MARK: Header (the open Duo's spread keeps the card)
 
     private var headerCard: some View {
         VStack(spacing: 12) {

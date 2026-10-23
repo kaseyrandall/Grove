@@ -22,16 +22,17 @@ enum ProfileName {
 /// "Exploring since October 2026", and the first friend who came home.
 struct ProfileStoryLine: View {
     let catches: [Catch]
+    var alignment: HorizontalAlignment = .center
 
     var body: some View {
         if let first = catches.min(by: { $0.caughtAt < $1.caughtAt }) {
-            VStack(spacing: 2) {
+            VStack(alignment: alignment, spacing: 2) {
                 Text("Exploring since \(first.caughtAt.formatted(.dateTime.month(.wide).year()))")
                 Text("First friend: \(first.species.emoji) \(first.displayName)")
             }
             .font(.system(.subheadline, design: .rounded))
             .foregroundStyle(Theme.ink.opacity(0.6))
-            .multilineTextAlignment(.center)
+            .multilineTextAlignment(alignment == .leading ? .leading : .center)
         } else {
             Text("Your story starts with your first snap.")
                 .font(.system(.subheadline, design: .rounded))
