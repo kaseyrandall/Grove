@@ -42,8 +42,10 @@ struct ProfileView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
+                            // Kinds, level and streak live in the Journal, so
+                            // your own Profile leaves them out. A visited
+                            // Profile will show them (ProfileStatTiles).
                             profileTop
-                            ProfileStatTiles(stats: stats)
                             ProfileTabPicker(selection: $tab)
                             // Your Grove has its own page, so the Profile
                             // doesn't repeat the zones.
