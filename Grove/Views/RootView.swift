@@ -149,12 +149,13 @@ struct RootView: View {
             refreshReminders()
             noteAppActive()
         }
-        .onChange(of: catches.count) { _, _ in refreshReminders() }
+        .onChange(of: catches.count) { _, _ in refreshReminders(); refreshShowcase() }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 refreshReminders()
                 noteAppActive()
+                refreshShowcase()
                 handleQuickAction() // a warm-launch shortcut may be waiting
             case .background:
                 AppUpdates.scheduleBackgroundRefresh()
@@ -254,6 +255,15 @@ struct RootView: View {
             get: { hasOnboarded ? updates.whatsNew : nil },
             set: { if $0 == nil { updates.dismissWhatsNew() } }
         )
+    }
+
+    /// Keep your shared Grove up to date for followers, if you share it.
+    private func refreshShowcase() {
+        let showcase = ShowcaseShare.shared
+        guard showcase.isSharing else { return }
+        let options = ShowcaseOptions(stored: UserDefaults.standard.string(forKey: ShowcaseOptions.key) ?? "")
+        let snapshot = ShowcaseSnapshot(catches: catches, options: options)
+        Task { await showcase.refreshIfSharing(snapshot: snapshot) }
     }
 
     private func refreshReminders() {

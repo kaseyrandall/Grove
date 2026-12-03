@@ -17,6 +17,11 @@ struct ProfileView: View {
     @State private var showLookPicker = false
     @State private var showSettings = false
     @State private var showFavoritesPicker = false
+    @State private var showInvite = false
+    /// The invite card stays until you invite someone or close it; then
+    /// Invite sits beside Edit.
+    @AppStorage("inviteCardDismissed") private var inviteCardDismissed = false
+    @ObservedObject private var showcase = ShowcaseShare.shared
     /// The tab Edit profile opens on: Identity from Edit, Banner from the banner.
     @State private var editStart: EditProfileTab = .identity
     /// The banner's width, so the editor's crop window matches its shape.
@@ -77,6 +82,9 @@ struct ProfileView: View {
             .navigationDestination(isPresented: $showLookPicker) {
                 ProfileLookPicker(startTab: editStart, bannerAspect: bannerWidth / ProfileBannerMetrics.height)
             }
+            .navigationDestination(isPresented: $showInvite) {
+                InviteFriendsView { showInvite = false }
+            }
             // A notification asked for Settings.
             .onAppear { openSettingsIfAsked(router.pending) }
             .onChange(of: router.pending) { _, place in openSettingsIfAsked(place) }
@@ -90,6 +98,7 @@ struct ProfileView: View {
                     Self.openedEditForTesting = true
                     if args.contains("-GroveOpenLook") { editProfile() }
                     if args.contains("-GroveOpenBanner") { editProfile(.banner) }
+                    if args.contains("-GroveOpenInvite") { showInvite = true }
                 }
                 // `-GroveSampleFavorites` pins your three rarest friends.
                 if args.contains("-GroveSampleFavorites"), Favorites.of(catches).isEmpty {
@@ -238,16 +247,31 @@ struct ProfileView: View {
                 .buttonStyle(.plain)
                 .padding(.leading, 14)
                 Spacer()
-                Button { editProfile() } label: {
-                    Label("Edit", systemImage: "pencil")
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 16)
-                        .frame(height: 40)
-                        .background(Capsule().fill(Theme.accent.opacity(0.12)))
+                HStack(spacing: 8) {
+                    Button { editProfile() } label: {
+                        Label("Edit", systemImage: "pencil")
+                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 16)
+                            .frame(height: 40)
+                            .background(Capsule().fill(Theme.accent.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Edit profile")
+                    if !showsInviteCard {
+                        Button { showInvite = true } label: {
+                            Label("Invite", systemImage: "person.badge.plus")
+                                .font(.system(.subheadline, design: .rounded, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16)
+                                .frame(height: 40)
+                                .background(Capsule().fill(Theme.accent)
+                                    .shadow(color: Theme.accent.opacity(0.28), radius: 7, y: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Invite friends")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Edit profile")
                 .padding(.top, 58)
             }
             .padding(.top, -52)
@@ -260,8 +284,18 @@ struct ProfileView: View {
                 ProfileStoryLine(catches: catches, alignment: .leading)
             }
             .padding(.horizontal, 4)
+            if showsInviteCard {
+                InviteCard(catches: catches) {
+                    showInvite = true
+                } onDismiss: {
+                    withAnimation { inviteCardDismissed = true }
+                }
+                .padding(.top, 4)
+            }
         }
     }
+
+    private var showsInviteCard: Bool { !inviteCardDismissed && !showcase.isSharing }
 
     // MARK: Header (the open Duo's spread keeps the card)
 
