@@ -3,7 +3,7 @@ import SwiftData
 
 /// The Banner tab of Edit profile: a friend's photo you drag and pinch into
 /// place, one of the soft Grove colors, or a fan of your latest friends.
-/// It edits a draft; Edit profile saves it on Done.
+/// It edits a draft; Edit profile saves it on Done, and scrolls it.
 struct BannerEditor: View {
     @Binding var draft: BannerSettings
     /// Your avatar as it stands in Edit profile, shown on the preview.
@@ -19,20 +19,17 @@ struct BannerEditor: View {
     private var photoFriends: [Catch] { catches.filter { $0.photoData != nil } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                // What fills it comes first: it decides everything below.
-                sourceRow
-                top
-                switch draft.style {
-                case .photo:  EmptyView()
-                case .color:  colorChoices
-                case .latest: fanChoices
-                }
+        VStack(alignment: .leading, spacing: 18) {
+            // What fills it comes first: it decides everything below.
+            sourceRow
+            top
+            switch draft.style {
+            case .photo:  EmptyView()
+            case .color:  colorChoices
+            case .latest: fanChoices
             }
-            .padding(.horizontal)
-            .padding(.bottom, 12)
         }
+        .padding(.horizontal)
     }
 
     /// The saved banner, ready to edit: a photo banner starts on the friend

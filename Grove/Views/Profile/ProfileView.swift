@@ -72,6 +72,9 @@ struct ProfileView: View {
             .navigationTitle("Profile")
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showSettings) { SettingsView() }
+            .navigationDestination(isPresented: $showLookPicker) {
+                ProfileLookPicker(startTab: editStart, bannerAspect: bannerWidth / ProfileBannerMetrics.height)
+            }
             // A notification asked for Settings.
             .onAppear { openSettingsIfAsked(router.pending) }
             .onChange(of: router.pending) { _, place in openSettingsIfAsked(place) }
@@ -80,8 +83,12 @@ struct ProfileView: View {
             // section; `-GroveOpenLook` opens Edit profile.
             .onAppear {
                 let args = ProcessInfo.processInfo.arguments
-                if args.contains("-GroveOpenLook") { editProfile() }
-                if args.contains("-GroveOpenBanner") { editProfile(.banner) }
+                // Once per launch, so coming back from Edit profile doesn't reopen it.
+                if !Self.openedEditForTesting {
+                    Self.openedEditForTesting = true
+                    if args.contains("-GroveOpenLook") { editProfile() }
+                    if args.contains("-GroveOpenBanner") { editProfile(.banner) }
+                }
                 // `-GroveSampleFavorites` pins your three rarest friends.
                 if args.contains("-GroveSampleFavorites"), Favorites.of(catches).isEmpty {
                     let rarest = catches.sorted { $0.species.rarity > $1.species.rarity }.prefix(Favorites.limit)
@@ -94,14 +101,15 @@ struct ProfileView: View {
                 }
             }
             #endif
-            .groveSheet(isPresented: $showLookPicker) {
-                ProfileLookPicker(startTab: editStart, bannerAspect: bannerWidth / ProfileBannerMetrics.height)
-            }
             .groveSheet(isPresented: $showFavoritesPicker) {
                 FavoritesPicker()
             }
         }
     }
+
+    #if DEBUG
+    private static var openedEditForTesting = false
+    #endif
 
     private func editProfile(_ start: EditProfileTab = .identity) {
         editStart = start

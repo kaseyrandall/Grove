@@ -6,10 +6,11 @@ enum EditProfileTab: Hashable {
     case identity, banner
 }
 
-/// Edit profile, in two tabs. Identity: your avatar, with your display name
-/// beside it, then a wild-thing emoji and a cozy background color. Banner:
-/// the picture across the top of your Profile. Both edit drafts; Cancel drops
-/// them and Done saves them together.
+/// Edit profile, a page of its own in two tabs. Identity: your avatar, with
+/// your display name beside it, then a wild-thing emoji and a cozy background
+/// color. Banner: the picture across the top of your Profile. Both edit
+/// drafts; Done saves them together, and going back with changes asks first.
+/// The whole page scrolls, tabs included.
 struct ProfileLookPicker: View {
     var startTab: EditProfileTab = .identity
     /// The banner's real width over its height, so the crop window matches it.
@@ -21,8 +22,6 @@ struct ProfileLookPicker: View {
     @AppStorage(BannerSettings.key) private var storedBanner = ""
     @Query(sort: \Catch.caughtAt, order: .reverse) private var catches: [Catch]
     @Environment(\.dismiss) private var dismiss
-    /// Set when this opens as a right-page panel on the open Duo.
-    @Environment(\.groveSheetClose) private var closePanel
 
     @State private var tab: EditProfileTab = .identity
     @State private var look = 0
@@ -33,6 +32,7 @@ struct ProfileLookPicker: View {
     /// The banner as it opened, so an untouched banner isn't rewritten.
     @State private var bannerAtStart = BannerSettings()
     @State private var loaded = false
+    @State private var confirmDiscard = false
     @FocusState private var nameFocused: Bool
 
     /// The default avatar background (a soft mint).
@@ -61,21 +61,44 @@ struct ProfileLookPicker: View {
     var body: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
-            VStack(spacing: 24) {
-                tabBar
-                    .padding(.horizontal)
-                switch tab {
-                case .identity: identity
-                case .banner:
-                    BannerEditor(draft: $banner, emoji: emoji, colorHex: colorHex, bannerAspect: bannerAspect)
+            ScrollView {
+                VStack(spacing: 24) {
+                    tabBar
+                        .padding(.horizontal)
+                    switch tab {
+                    case .identity: identity
+                    case .banner:
+                        BannerEditor(draft: $banner, emoji: emoji, colorHex: colorHex, bannerAspect: bannerAspect)
+                    }
                 }
+                .padding(.top, 8)
+                .padding(.bottom, 32)
             }
-            .padding(.top, 10)
+            .scrollDismissesKeyboard(.immediately)
         }
-        .groveSheetChrome(title: "Edit profile",
-                          cancel: SheetAction(title: "Cancel") { close() },
-                          confirm: SheetAction(title: "Done") { save(); close() })
-        .interactiveDismissDisabled(hasChanges)
+        .navigationTitle("Edit profile")
+        .navigationBarTitleDisplayMode(.inline)
+        // Our own back button, so leaving with changes can ask first.
+        .navigationBarBackButtonHidden()
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    if hasChanges { confirmDiscard = true } else { close() }
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .accessibilityLabel("Back")
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { save(); close() }
+                    .fontWeight(.bold)
+            }
+        }
+        .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Discard changes", role: .destructive) { close() }
+            Button("Keep editing", role: .cancel) {}
+        }
+        .groveTabBarHidden()
         .onAppear(perform: load)
     }
 
@@ -98,10 +121,9 @@ struct ProfileLookPicker: View {
         if banner != bannerAtStart { storedBanner = banner.stored }
     }
 
-    /// Close this sheet, or the right-page panel it opened as.
     private func close() {
         nameFocused = false
-        if let closePanel { closePanel() } else { dismiss() }
+        dismiss()
     }
 
     // MARK: Identity | Banner
@@ -148,10 +170,7 @@ struct ProfileLookPicker: View {
             .padding(.horizontal)
             lookToggle
                 .padding(.horizontal)
-            ScrollView {
-                if look == 0 { emojiGrid } else { colorGrid }
-            }
-            .scrollDismissesKeyboard(.immediately)
+            if look == 0 { emojiGrid } else { colorGrid }
         }
     }
 
@@ -283,7 +302,7 @@ struct ProfileLookPicker: View {
 }
 
 #Preview {
-    ProfileLookPicker()
+    NavigationStack { ProfileLookPicker() }
         .tint(Theme.accent)
         .fontDesign(.rounded)
 }
