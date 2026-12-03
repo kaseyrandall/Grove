@@ -17,7 +17,8 @@ struct ProfileView: View {
     @State private var showLookPicker = false
     @State private var showSettings = false
     @State private var showFavoritesPicker = false
-    @State private var showBannerEditor = false
+    /// The tab Edit profile opens on: Identity from Edit, Banner from the banner.
+    @State private var editStart: EditProfileTab = .identity
     /// The banner's width, so the editor's crop window matches its shape.
     @State private var bannerWidth: CGFloat = 358
     @ObservedObject private var router = AppRouter.shared
@@ -79,7 +80,8 @@ struct ProfileView: View {
             // section; `-GroveOpenLook` opens Edit profile.
             .onAppear {
                 let args = ProcessInfo.processInfo.arguments
-                if args.contains("-GroveOpenLook") { showLookPicker = true }
+                if args.contains("-GroveOpenLook") { editProfile() }
+                if args.contains("-GroveOpenBanner") { editProfile(.banner) }
                 // `-GroveSampleFavorites` pins your three rarest friends.
                 if args.contains("-GroveSampleFavorites"), Favorites.of(catches).isEmpty {
                     let rarest = catches.sorted { $0.species.rarity > $1.species.rarity }.prefix(Favorites.limit)
@@ -93,15 +95,17 @@ struct ProfileView: View {
             }
             #endif
             .groveSheet(isPresented: $showLookPicker) {
-                ProfileLookPicker(emoji: $profileEmoji, colorHex: $profileColorHex)
+                ProfileLookPicker(startTab: editStart, bannerAspect: bannerWidth / ProfileBannerMetrics.height)
             }
             .groveSheet(isPresented: $showFavoritesPicker) {
                 FavoritesPicker()
             }
-            .groveSheet(isPresented: $showBannerEditor) {
-                BannerEditor(bannerAspect: bannerWidth / ProfileBannerMetrics.height)
-            }
         }
+    }
+
+    private func editProfile(_ start: EditProfileTab = .identity) {
+        editStart = start
+        showLookPicker = true
     }
 
     private func openSettingsIfAsked(_ place: ReleaseNotes.Destination?) {
@@ -211,20 +215,20 @@ struct ProfileView: View {
 
     private var profileTop: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ProfileBanner(catches: catches, onTap: { showBannerEditor = true }) {
+            ProfileBanner(catches: catches, onTap: { editProfile(.banner) }) {
                 BannerButton(systemImage: "gearshape.fill", label: "Settings") { showSettings = true }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bannerWidth = $0 }
             // The avatar rides up over the banner's bottom edge; Edit sits
             // clear of it, with room above.
             HStack(alignment: .top) {
-                Button { showLookPicker = true } label: {
+                Button { editProfile() } label: {
                     ProfileAvatar(emoji: profileEmoji, colorHex: profileColorHex)
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, 14)
                 Spacer()
-                Button { showLookPicker = true } label: {
+                Button { editProfile() } label: {
                     Label("Edit", systemImage: "pencil")
                         .font(.system(.subheadline, design: .rounded, weight: .bold))
                         .foregroundStyle(Theme.accent)
@@ -256,7 +260,7 @@ struct ProfileView: View {
             // Tapping the avatar opens Edit profile too; the pencil in the
             // corner is the visible way in.
             Button {
-                showLookPicker = true
+                editProfile()
             } label: {
                 ZStack {
                     Circle().fill(Color(hex: UInt(profileColorHex))).frame(width: 96, height: 96)
@@ -277,7 +281,7 @@ struct ProfileView: View {
         .padding(.vertical, 24)
         .overlay(alignment: .topTrailing) {
             Button {
-                showLookPicker = true
+                editProfile()
             } label: {
                 Image(systemName: "pencil")
                     .font(.system(size: 20, weight: .bold))

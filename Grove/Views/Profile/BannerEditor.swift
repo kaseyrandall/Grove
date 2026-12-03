@@ -1,59 +1,48 @@
 import SwiftUI
 import SwiftData
 
-/// Choose and frame your Profile banner: a friend's photo you drag and pinch
-/// into place, one of the soft Grove colors, or a fan of your latest friends.
-/// Nothing changes until Done.
+/// The Banner tab of Edit profile: a friend's photo you drag and pinch into
+/// place, one of the soft Grove colors, or a fan of your latest friends.
+/// It edits a draft; Edit profile saves it on Done.
 struct BannerEditor: View {
+    @Binding var draft: BannerSettings
+    /// Your avatar as it stands in Edit profile, shown on the preview.
+    let emoji: String
+    let colorHex: Int
     /// The banner's real width over its height, so the crop window matches it.
     var bannerAspect: CGFloat = 358.0 / ProfileBannerMetrics.height
 
     @Query(sort: \Catch.caughtAt, order: .reverse) private var catches: [Catch]
-    @AppStorage(BannerSettings.key) private var stored = ""
-    @AppStorage("profileEmoji") private var profileEmoji = "🌿"
-    @AppStorage("profileColorHex") private var profileColorHex = ProfileLookPicker.defaultColor
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.groveSheetClose) private var closePanel
-    @State private var draft = BannerSettings()
-    @State private var loaded = false
     /// The crop square's width, so the zoom slider frames the same window.
     @State private var cropSide: CGFloat = 358
 
     private var photoFriends: [Catch] { catches.filter { $0.photoData != nil } }
 
     var body: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    top
-                    sourceRow
-                    switch draft.style {
-                    case .photo:  EmptyView()
-                    case .color:  colorChoices
-                    case .latest: fanChoices
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                // What fills it comes first: it decides everything below.
+                sourceRow
+                top
+                switch draft.style {
+                case .photo:  EmptyView()
+                case .color:  colorChoices
+                case .latest: fanChoices
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 12)
             }
-        }
-        .groveSheetChrome(title: "Banner",
-                          cancel: SheetAction(title: "Cancel") { close() },
-                          confirm: SheetAction(title: "Done") { stored = draft.stored; close() })
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            draft = BannerSettings(stored: stored)
-            // Start a photo banner on the friend it's showing now.
-            if draft.style == .photo, draft.friend.isEmpty, let friend = draft.photoFriend(in: catches) {
-                draft.friend = friend.bannerKey
-            }
+            .padding(.horizontal)
+            .padding(.bottom, 12)
         }
     }
 
-    private func close() {
-        if let closePanel { closePanel() } else { dismiss() }
+    /// The saved banner, ready to edit: a photo banner starts on the friend
+    /// it's showing now.
+    static func draft(from stored: String, catches: [Catch]) -> BannerSettings {
+        var draft = BannerSettings(stored: stored)
+        if draft.style == .photo, draft.friend.isEmpty, let friend = draft.photoFriend(in: catches) {
+            draft.friend = friend.bannerKey
+        }
+        return draft
     }
 
     // MARK: Top: the crop area, or a preview
@@ -79,7 +68,7 @@ struct BannerEditor: View {
                 .frame(height: ProfileBannerMetrics.height)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            ProfileAvatar(emoji: profileEmoji, colorHex: profileColorHex, size: 80)
+            ProfileAvatar(emoji: emoji, colorHex: colorHex, size: 80)
                 .padding(.leading, 14)
                 .padding(.top, -40)
         }
@@ -95,7 +84,7 @@ struct BannerEditor: View {
     }
 
     private func zoomSlider(for friend: Catch, image: UIImage) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             Image(systemName: "minus.magnifyingglass")
             Slider(value: Binding(
                 get: { (draft.crop ?? BannerFocus.quick(for: friend)).zoom },
@@ -109,16 +98,16 @@ struct BannerEditor: View {
             .accessibilityLabel("Zoom")
             Image(systemName: "plus.magnifyingglass")
         }
-        .font(.system(size: 17, weight: .semibold))
+        .font(.system(size: 24, weight: .semibold))
         .foregroundStyle(Theme.ink.opacity(0.45))
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 4)
     }
 
     // MARK: What fills it
 
     private var sourceRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionLabel("Choose")
+            sectionLabel("Choose type")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
                     tile("Color", selected: draft.style == .color) {
