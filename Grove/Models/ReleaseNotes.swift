@@ -30,6 +30,15 @@ struct ReleaseNotes: Identifiable, Equatable {
     }
 
     static let all: [ReleaseNotes] = [
+        ReleaseNotes(version: "1.4", items: [
+            Item(emoji: "🖼️", title: "A fresh new Profile",
+                 detail: "A banner from your favorite friend's photo, with your kinds, level and streak right up top.",
+                 destination: .profile),
+            Item(emoji: "🏡", title: "Your collection, zone by zone",
+                 detail: "Your Profile now shows your zones just like your Grove, next to your favorite friends."),
+            Item(emoji: "🕰️", title: "See what you've been up to",
+                 detail: "The new Activity tab lists every friend you've met lately, newest first."),
+        ]),
         ReleaseNotes(version: "1.3", items: [
             Item(emoji: "🐾", title: "Lots of new friends to meet",
                  detail: "Opossums, chipmunks, toads, herons, moose and many more have joined the Field Guide.",
