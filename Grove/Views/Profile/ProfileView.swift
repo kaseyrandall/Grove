@@ -17,6 +17,9 @@ struct ProfileView: View {
     @State private var showLookPicker = false
     @State private var showSettings = false
     @State private var showFavoritesPicker = false
+    @State private var showBannerEditor = false
+    /// The banner's width, so the editor's crop window matches its shape.
+    @State private var bannerWidth: CGFloat = 358
     @ObservedObject private var router = AppRouter.shared
 
     /// The open Duo in landscape: the menu on the left page, the chosen
@@ -27,11 +30,6 @@ struct ProfileView: View {
     @State private var tab: ProfileTab = .collection
 
     private var stats: PlayerStats { PlayerStats(catches: catches) }
-
-    /// Marketing version (e.g. "1.0"), read from the bundle so it never goes stale.
-    private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-    }
 
     var body: some View {
         NavigationStack {
@@ -46,22 +44,19 @@ struct ProfileView: View {
                             profileTop
                             ProfileStatTiles(stats: stats)
                             ProfileTabPicker(selection: $tab)
+                            // Your Grove has its own page, so the Profile
+                            // doesn't repeat the zones.
                             switch tab {
                             case .collection:
                                 FavoriteFriendsCard(catches: catches) { showFavoritesPicker = true }
-                                ZoneGrid(catches: catches)
-                            case .activity:
-                                if !catches.isEmpty { ProfileActivityList(catches: catches) }
                                 achievementsCard
+                            case .activity:
+                                if catches.isEmpty {
+                                    activityEmpty
+                                } else {
+                                    ProfileActivityList(catches: catches)
+                                }
                             }
-                            privacyFooter
-                                .frame(maxWidth: .infinity)
-                            #if DEBUG
-                            arenaCard
-                            developerCard
-                            #endif
-                            versionLabel
-                                .frame(maxWidth: .infinity)
                         }
                         .padding(.horizontal)
                         .padding(.top, 8)
@@ -103,6 +98,9 @@ struct ProfileView: View {
             .groveSheet(isPresented: $showFavoritesPicker) {
                 FavoritesPicker()
             }
+            .groveSheet(isPresented: $showBannerEditor) {
+                BannerEditor(bannerAspect: bannerWidth / ProfileBannerMetrics.height)
+            }
         }
     }
 
@@ -112,13 +110,6 @@ struct ProfileView: View {
         case .profile:  router.pending = nil
         default:        break
         }
-    }
-
-    private var versionLabel: some View {
-        Text("Grove \(appVersion)")
-            .font(.system(.caption2, design: .rounded))
-            .foregroundStyle(Theme.ink.opacity(0.35))
-            .padding(.top, 4)
     }
 
     // MARK: Spread (the open Duo in landscape)
@@ -137,13 +128,6 @@ struct ProfileView: View {
                         headerCard
                         FavoriteFriendsCard(catches: catches) { showFavoritesPicker = true }
                         sectionMenu
-                        privacyFooter
-                        #if DEBUG
-                        arenaCard
-                        developerCard
-                        #endif
-                        versionLabel
-                            .frame(maxWidth: .infinity)
                     }
                     .padding(.vertical)
                 }
@@ -227,10 +211,13 @@ struct ProfileView: View {
 
     private var profileTop: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ProfileBanner(catches: catches) {
+            ProfileBanner(catches: catches, onTap: { showBannerEditor = true }) {
                 BannerButton(systemImage: "gearshape.fill", label: "Settings") { showSettings = true }
             }
-            HStack(alignment: .bottom) {
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bannerWidth = $0 }
+            // The avatar rides up over the banner's bottom edge; Edit sits
+            // clear of it, with room above.
+            HStack(alignment: .top) {
                 Button { showLookPicker = true } label: {
                     ProfileAvatar(emoji: profileEmoji, colorHex: profileColorHex)
                 }
@@ -247,9 +234,9 @@ struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit profile")
-                .padding(.bottom, 4)
+                .padding(.top, 58)
             }
-            .padding(.top, -58)
+            .padding(.top, -52)
             VStack(alignment: .leading, spacing: 6) {
                 Text(ProfileName.display(profileName))
                     .font(.system(size: 30, weight: .heavy, design: .rounded))
@@ -332,12 +319,60 @@ struct ProfileView: View {
                 }
 
                 badgePreviewRow(unlocked: unlocked)
+                if let next = nextAchievement {
+                    nextUp(next)
+                }
             }
             .padding()
             .frame(maxWidth: .infinity)
             .softCard()
         }
         .buttonStyle(.plain)
+    }
+
+    /// The locked badge you're closest to (one you count toward, not a
+    /// one-off), shown as what's next.
+    private var nextAchievement: Achievement? {
+        AchievementCatalog.all
+            .filter { !$0.isUnlocked(stats) && $0.goal > 1 }
+            .max { $0.progress(stats) < $1.progress(stats) }
+    }
+
+    private func nextUp(_ achievement: Achievement) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Next up: \(achievement.title)")
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                Spacer()
+                Text("\(Int(achievement.measure(stats))) of \(Int(achievement.goal))")
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(Theme.ink.opacity(0.55))
+                    .monospacedDigit()
+            }
+            GeometryReader { geo in
+                Capsule().fill(Theme.gold.opacity(0.35))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color(hex: 0xF5B84A))
+                            .frame(width: max(8, geo.size.width * achievement.progress(stats)))
+                    }
+            }
+            .frame(height: 8)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(hex: 0xFFF8EC)))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The Activity tab before your first friend.
+    private var activityEmpty: some View {
+        Text("Friends you meet show up here, newest first.")
+            .font(.system(.subheadline, design: .rounded))
+            .foregroundStyle(Theme.ink.opacity(0.55))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 28)
+            .softCard()
     }
 
     /// A row of the badges you've unlocked — or a dimmed teaser of what's out
@@ -376,114 +411,6 @@ struct ProfileView: View {
                 .opacity(unlocked ? 1 : 0.4)
         }
     }
-
-    // MARK: Privacy — a quiet reassurance that the Grove is theirs alone
-
-    private var privacyFooter: some View {
-        VStack(spacing: 4) {
-            Label("Private by design", systemImage: "lock.shield.fill")
-                .font(.system(.footnote, design: .rounded, weight: .bold))
-                .foregroundStyle(Theme.ink.opacity(0.55))
-            Text("No account, no tracking, works offline. Your Grove stays on your devices and in your own iCloud.")
-                .font(.system(.caption, design: .rounded))
-                .foregroundStyle(Theme.ink.opacity(0.45))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 4)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func row(icon: String, title: String, tint: Color = Theme.accent) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 18))
-                .foregroundStyle(tint)
-                .frame(width: 26)
-            Text(title)
-                .font(.system(.body, design: .rounded, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.ink.opacity(0.25))
-        }
-        .padding()
-        .contentShape(Rectangle())
-    }
-
-    // MARK: Developer tools (compiled out of release builds)
-
-    #if DEBUG
-    private var seedBinding: Binding<Bool> {
-        Binding(
-            get: { SeedData.isPresent(in: catches) },
-            set: { on in
-                if on { SeedData.fill(context: context) }
-                else { SeedData.clear(context: context) }
-            }
-        )
-    }
-
-    private var arenaCard: some View {
-        NavigationLink {
-            BattlegroundsView()
-        } label: {
-            row(icon: "bolt.shield.fill", title: "Battlegrounds")
-                .softCard()
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var developerCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("DEVELOPER")
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.ink.opacity(0.4))
-                .padding(.leading, 6)
-
-            Toggle(isOn: seedBinding) {
-                HStack(spacing: 14) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 18))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 26)
-                    Text("Sample Grove data")
-                        .font(.system(.body, design: .rounded, weight: .semibold))
-                        .foregroundStyle(Theme.ink)
-                }
-            }
-            .tint(Theme.accent)
-            .padding()
-            .softCard()
-
-            feedbackTools
-        }
-    }
-
-    /// The rating prompt and notifications on demand.
-    private var feedbackTools: some View {
-        VStack(spacing: 0) {
-            Button { ReviewPrompt.shared.forceShow() } label: {
-                row(icon: "star.fill", title: "Ask for a rating (shows on Grove)")
-            }
-            Divider().padding(.leading, 56)
-            Button { NotificationManager.previewAll(catches: catches) } label: {
-                row(icon: "bell.badge.fill", title: "Preview notifications")
-            }
-            Divider().padding(.leading, 56)
-            Button {
-                AppUpdates.shared.resetForTesting()
-                ReviewPrompt.shared.resetForTesting()
-            } label: {
-                row(icon: "arrow.counterclockwise", title: "Reset updates & review prompt")
-            }
-        }
-        .buttonStyle(.plain)
-        .softCard()
-    }
-    #endif
 }
 
 #Preview {

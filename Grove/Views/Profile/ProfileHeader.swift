@@ -5,28 +5,30 @@ import SwiftUI
 
 // MARK: Banner
 
-/// A wide, rounded banner: your first favorite friend's photo (or newest
-/// photo), else a soft wash. The Settings button sits in its corner.
+enum ProfileBannerMetrics {
+    static let height: CGFloat = 150
+}
+
+/// A wide, rounded banner: a friend's photo, a soft color, or a fan of your
+/// latest friends, as chosen in the banner editor (tapping it opens that).
+/// The Settings button sits in its corner.
 struct ProfileBanner<Corner: View>: View {
     let catches: [Catch]
+    var onTap: () -> Void = {}
     @ViewBuilder var corner: () -> Corner
 
-    private var height: CGFloat { 170 }
-
-    /// The friend whose photo fills the banner.
-    private var coverFriend: Catch? {
-        let withPhotos = catches.filter { $0.photoData != nil }
-        return Favorites.of(withPhotos).first ?? withPhotos.max { $0.caughtAt < $1.caughtAt }
-    }
+    @AppStorage(BannerSettings.key) private var stored = ""
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            if let friend = coverFriend, let data = friend.photoData, let image = UIImage(data: data) {
-                FriendPhoto(image: image, framing: friend.framing)
-            } else {
-                LinearGradient(colors: [Theme.mint, Theme.sky, Theme.lavender],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
+            BannerArt(settings: BannerSettings(stored: stored), catches: catches)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onTap)
+                .accessibilityElement()
+                .accessibilityLabel("Banner")
+                .accessibilityHint("Opens the banner editor")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onTap() }
             // A light shade at the top so the corner button reads on any photo.
             LinearGradient(colors: [Theme.ink.opacity(0.22), .clear],
                            startPoint: .top, endPoint: .center)
@@ -34,10 +36,9 @@ struct ProfileBanner<Corner: View>: View {
             corner()
                 .padding(12)
         }
-        .frame(height: height)
+        .frame(height: ProfileBannerMetrics.height)
         .frame(maxWidth: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: Theme.ink.opacity(0.10), radius: 10, y: 5)
     }
 }
 

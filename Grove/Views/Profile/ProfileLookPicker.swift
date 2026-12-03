@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Edit profile: your name, then your look — a wild-thing emoji and a cozy
+/// Edit profile: your name, a way into the banner editor, then your look — a wild-thing emoji and a cozy
 /// background color, split across two tabs whose labels are your current
 /// picks: the chosen emoji and a swatch of the chosen color. A live preview
 /// sits up top, with the name right under it.
@@ -13,6 +13,7 @@ struct ProfileLookPicker: View {
     /// Set when this opens as a right-page panel on the open Duo.
     @Environment(\.groveSheetClose) private var closePanel
     @State private var tab = 0
+    @State private var showBannerEditor = false
 
     /// The default avatar background (a soft mint).
     static let defaultColor = 0xBFE3C8
@@ -40,6 +41,7 @@ struct ProfileLookPicker: View {
                 preview
                 nameField
                     .padding(.horizontal, 40)
+                bannerButton
                 lookTabs
                     .padding(.horizontal)
 
@@ -53,6 +55,20 @@ struct ProfileLookPicker: View {
         .groveSheetChrome(title: "Edit profile",
                           confirm: SheetAction(title: "Done") { close() })
         .onDisappear(perform: tidyName)
+        .sheet(isPresented: $showBannerEditor) { BannerEditor() }
+    }
+
+    /// Your banner has its own editor (tapping the banner opens it too).
+    private var bannerButton: some View {
+        Button { showBannerEditor = true } label: {
+            Label("Change banner", systemImage: "photo.on.rectangle.angled")
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 16)
+                .frame(height: 36)
+                .background(Capsule().fill(Theme.accent.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
     }
 
     /// Close this sheet, or the right-page panel it opened as.
