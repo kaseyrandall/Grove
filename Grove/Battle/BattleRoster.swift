@@ -102,6 +102,9 @@ final class BattleRoster {
         var outcome: MatchOutcome
         var oppLevel: Int? = nil
         var oppSpeciesID: String? = nil
+        /// The friend's kind, so a match still shows their art if the friend
+        /// can't be found later (released, or their data was reset).
+        var fighterSpeciesID: String? = nil
 
         var won: Bool { outcome == .win }
 
@@ -113,6 +116,12 @@ final class BattleRoster {
 
         var rivalPortrait: BattlePortrait {
             BattlePortrait(species: oppSpeciesID.flatMap(CreatureCatalog.species(for:)))
+        }
+
+        /// The friend's photo when we have them, else their kind's art.
+        func fighterPortrait(_ friend: Catch?) -> BattlePortrait {
+            if let friend { return BattlePortrait(friend: friend) }
+            return BattlePortrait(species: fighterSpeciesID.flatMap(CreatureCatalog.species(for:)))
         }
     }
 
@@ -325,7 +334,8 @@ final class BattleRoster {
                                           fighterArchetype: pm.fighter.archetype, level: pm.level,
                                           plan: pm.plan, oppName: pm.oppName, oppType: pm.oppType,
                                           oppArchetype: pm.oppArchetype, seed: pm.seed, outcome: pm.outcome,
-                                          oppLevel: pm.oppLevel, oppSpeciesID: pm.oppSpeciesID))
+                                          oppLevel: pm.oppLevel, oppSpeciesID: pm.oppSpeciesID,
+                                          fighterSpeciesID: c.speciesID))
         }
         guard !newRecords.isEmpty else { return }
         for rec in newRecords.sorted(by: { $0.date < $1.date }) {
@@ -387,8 +397,12 @@ final class BattleRoster {
     func friendPhoto(for record: MatchRecord, in all: [Catch]) -> Data? {
         friend(for: record, in: all)?.photoData
     }
+    /// The friend who fought `record`: by id, or else (for a record whose
+    /// id no friend has any more) the one friend with that name, if only one.
     func friend(for record: MatchRecord, in all: [Catch]) -> Catch? {
-        all.first { $0.battleID == record.fighterKey }
+        if let byID = all.first(where: { $0.battleID == record.fighterKey }) { return byID }
+        let named = all.filter { $0.displayName == record.fighterName }
+        return named.count == 1 ? named[0] : nil
     }
 
     // MARK: - Team

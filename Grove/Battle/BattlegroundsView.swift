@@ -136,7 +136,7 @@ struct BattlegroundsView: View {
                         NavigationLink {
                             LazyView {
                                 ArenaReplayView(result: last.replay(),
-                                                portraits: [BattlePortrait(friend: roster.friend(for: last, in: catches)), last.rivalPortrait])
+                                                portraits: [last.fighterPortrait(roster.friend(for: last, in: catches)), last.rivalPortrait])
                             }
                         } label: {
                             LastMatchCard(record: last, friend: roster.friend(for: last, in: catches))
@@ -359,7 +359,7 @@ struct BattlegroundsView: View {
                         NavigationLink {
                             LazyView {
                                 ArenaReplayView(result: rec.replay(),
-                                                portraits: [BattlePortrait(friend: roster.friend(for: rec, in: catches)), rec.rivalPortrait])
+                                                portraits: [rec.fighterPortrait(roster.friend(for: rec, in: catches)), rec.rivalPortrait])
                             }
                         } label: {
                             LastMatchCard(record: rec, friend: roster.friend(for: rec, in: catches))
@@ -669,7 +669,7 @@ private struct LastMatchCard: View {
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: -8) {
-                HexPortrait(portrait: BattlePortrait(friend: friend), color: record.fighterType.color,
+                HexPortrait(portrait: record.fighterPortrait(friend), color: record.fighterType.color,
                             monogram: String(record.fighterName.prefix(1)), width: 40)
                 HexPortrait(portrait: record.rivalPortrait, color: record.oppType.color,
                             monogram: String(record.oppName.prefix(1)), width: 40)
