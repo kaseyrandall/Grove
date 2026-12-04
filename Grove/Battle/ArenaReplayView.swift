@@ -140,11 +140,13 @@ struct ArenaReplayView: View {
         let foeCard = plateSize[1], myCard = plateSize[0]
         let foeCardBottom = pipsHeight + foeCard.height + 8
         let myCardTop = h - 10 - myCard.height - 8
-        let ratio: CGFloat = 150 / 128
+        // The rival is drawn smaller, as if farther away (like the classic games).
+        let rivalBase: CGFloat = 104, mineBase: CGFloat = 150
+        let ratio = mineBase / rivalBase
         let tall: (CGFloat) -> CGFloat = { $0 * 1.1 + 16 }
         var scale: CGFloat = 1.15
         while true {
-            let rival = 128 * scale, mine = 150 * scale
+            let rival = rivalBase * scale, mine = mineBase * scale
             let rivalLeft = w - 18 - rival, mineRight = 12 + mine
             // Rival: beside its card if there's room, else below it; never
             // down into your card's corner.
