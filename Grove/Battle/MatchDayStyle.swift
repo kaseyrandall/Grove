@@ -184,7 +184,6 @@ struct LeanButtonFace: View {
     var shimmer = false
 
     enum Style { case action, reward, quiet }
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Text(text.uppercased())
@@ -196,27 +195,9 @@ struct LeanButtonFace: View {
             .background {
                 ZStack {
                     background
-                    if shimmer && !reduceMotion { sweep }
+                    if shimmer { ShimmerSweep(shape: Lean(amount: 6)) }
                 }
             }
-    }
-
-    /// One pass every 3.2 seconds, crossing in the first 0.9.
-    private var sweep: some View {
-        TimelineView(.animation) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2)
-            let p = min(1, t / 0.9)
-            GeometryReader { g in
-                LinearGradient(colors: [.clear, .white.opacity(0.6), .clear],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(width: g.size.width * 0.28)
-                    .rotationEffect(.degrees(16))
-                    .offset(x: -g.size.width * 0.35 + p * g.size.width * 1.4)
-                    .opacity(p < 1 ? 1 : 0)
-            }
-            .mask(Lean(amount: 6))
-        }
-        .allowsHitTesting(false)
     }
 
     private var ink: Color {
@@ -237,6 +218,57 @@ struct LeanButtonFace: View {
             Lean(amount: 6).fill(.white.opacity(0.05))
                 .overlay(Lean(amount: 6).stroke(BattleTheme.panelLine, lineWidth: 1.5))
         }
+    }
+}
+
+/// A bright band sweeping across `shape`: one pass every 3.2 seconds,
+/// crossing in the first 0.9. Sits behind a label; off under Reduce Motion.
+///
+/// The band is a gradient filling the whole shape, with its start and end
+/// points sliding across, so it has no edges of its own: it fades out
+/// softly on both sides and runs top to bottom whatever the shape's size.
+struct ShimmerSweep<S: Shape>: View {
+    let shape: S
+    /// The band's peak white; dark surfaces want less.
+    var brightness: Double = 0.6
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far the band leans from upright.
+    private let lean = 16.0 * .pi / 180
+
+    var body: some View {
+        if !reduceMotion {
+            TimelineView(.animation) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2)
+                let p = min(1, t / 0.9)
+                GeometryReader { g in
+                    shape.fill(band(in: g.size, progress: p))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func band(in size: CGSize, progress p: Double) -> LinearGradient {
+        let w = max(size.width, 1), h = max(size.height, 1)
+        // Half the band's width, in points: wide on big cards, never a sliver.
+        let half = max(w * 0.16, 28)
+        // Start and finish fully off the shape, leaning corners included.
+        let reach = half + h / 2 * tan(lean)
+        let eased = p * p * (3 - 2 * p)
+        let cx = -reach + eased * (w + 2 * reach)
+        // The gradient runs across the band, square to its lean.
+        let dx = half * cos(lean), dy = half * sin(lean)
+        let white = Color.white
+        return LinearGradient(
+            stops: [.init(color: white.opacity(0), location: 0),
+                    .init(color: white.opacity(brightness * 0.35), location: 0.3),
+                    .init(color: white.opacity(brightness), location: 0.5),
+                    .init(color: white.opacity(brightness * 0.35), location: 0.7),
+                    .init(color: white.opacity(0), location: 1)],
+            startPoint: UnitPoint(x: (cx - dx) / w, y: (h / 2 - dy) / h),
+            endPoint: UnitPoint(x: (cx + dx) / w, y: (h / 2 + dy) / h))
     }
 }
 

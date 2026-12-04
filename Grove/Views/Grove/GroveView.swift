@@ -330,7 +330,7 @@ struct GroveView: View {
                         .arenaDisplay(24)
                         .foregroundStyle(.white)
                         .accessibilityLabel("Battlegrounds")
-                    Text("Send a friend into battle")
+                    Text("Send your animals into battle to earn XP and level up")
                         .font(.system(.caption, design: .rounded, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.6))
                 }
@@ -343,6 +343,8 @@ struct GroveView: View {
             .background(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(LinearGradient(colors: [Color(hex: 0x1D2A22), Color(hex: 0x121C16)], startPoint: .top, endPoint: .bottom))
+                    // The same sweep as Send to battle, softer on the dark card.
+                    .overlay(ShimmerSweep(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), brightness: 0.18))
                     .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color(hex: 0xF3D17A).opacity(0.25), lineWidth: 1))
             )
             .shadow(color: .black.opacity(0.28), radius: 12, y: 6)
