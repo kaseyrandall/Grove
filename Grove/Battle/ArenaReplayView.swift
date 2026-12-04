@@ -16,9 +16,20 @@ private struct BadgePop: Identifiable {
 /// Plays a finished `BattleResult` back beat-by-beat: HP bars drain, numbers pop,
 /// fighters lunge and flinch, and the message box types out the same event stream
 /// the engine produced. Deterministic in, cinematic out.
+///
+/// Live mode (`init(live:)`) plays a match as it happens: each round you pick
+/// your fighter's move, the rival follows its plan, and the round plays out
+/// with the same effects. If the turn timer runs out, your battle plan picks.
 struct ArenaReplayView: View {
-    let result: BattleResult
+    @State private var result: BattleResult
     private let portraits: [BattlePortrait]
+
+    // live
+    @State private var live: BattleState?
+    @State private var awaitingPick = false
+    @State private var pickDeadline = Date()
+    @State private var timerTask: Task<Void, Never>?
+    private let turnSeconds: Double = 15
 
     // playback
     @State private var idx = 0
@@ -52,10 +63,16 @@ struct ArenaReplayView: View {
     private var speed: Double { speeds[speedIndex] }
 
     init(result: BattleResult, portraits: [BattlePortrait] = [.none, .none]) {
-        self.result = result
+        _result = State(initialValue: result)
         self.portraits = (0..<2).map { i in portraits.indices.contains(i) ? portraits[i] : .none }
         _hp = State(initialValue: [result.fighters[0].maxHP, result.fighters[1].maxHP])
         _sta = State(initialValue: [result.fighters[0].maxStamina, result.fighters[1].maxStamina])
+    }
+
+    /// A live match from its first round: side 0 is yours to play.
+    init(live: BattleState, portraits: [BattlePortrait] = [.none, .none]) {
+        self.init(result: live.result, portraits: portraits)
+        _live = State(initialValue: live)
     }
 
     var body: some View {
@@ -80,8 +97,16 @@ struct ArenaReplayView: View {
         .toolbarColorScheme(.dark, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
         .groveTabBarHidden()
-        .onAppear { typewrite("Tap play to watch the match.") }
-        .onDisappear { driver?.cancel(); typingTask?.cancel() }
+        .onAppear {
+            guard live != nil else { typewrite("Tap play to watch the match."); return }
+            typewrite("The friends face off…")
+            driver = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                if Task.isCancelled { return }
+                awaitPick()
+            }
+        }
+        .onDisappear { driver?.cancel(); typingTask?.cancel(); timerTask?.cancel() }
     }
 
     // MARK: Stage
@@ -172,8 +197,17 @@ struct ArenaReplayView: View {
 
     /// "ROUND 2 OF 6", with a slim leaning bar filling as it goes.
     private var roundPips: some View {
+        // Live, there's no end in sight: just the round being fought.
+        if let live {
+            let shown = awaitingPick ? live.turn + 1 : max(round, 1)
+            return AnyView(Text("ROUND \(shown)")
+                .arenaDisplay(19)
+                .foregroundStyle(BattleTheme.muted)
+                .monospacedDigit()
+                .accessibilityLabel("Round \(shown)"))
+        }
         let shown = min(max(round, 1), result.turns)
-        return VStack(spacing: 5) {
+        return AnyView(VStack(spacing: 5) {
             Text("ROUND \(shown) OF \(result.turns)")
                 .arenaDisplay(19)
                 .foregroundStyle(BattleTheme.muted)
@@ -182,7 +216,7 @@ struct ArenaReplayView: View {
                 .frame(width: 110)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Round \(shown) of \(result.turns)")
+        .accessibilityLabel("Round \(shown) of \(result.turns)"))
     }
 
     // MARK: Nameplate
@@ -291,7 +325,7 @@ struct ArenaReplayView: View {
 
     private var messageBox: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("ROUND \(round)")
+            Text("ROUND \(live != nil && awaitingPick ? (live?.turn ?? 0) + 1 : round)")
                 .arenaDisplay(13)
                 .foregroundStyle(BattleTheme.gold)
             HStack(alignment: .top, spacing: 3) {
@@ -310,7 +344,11 @@ struct ArenaReplayView: View {
 
     // MARK: Controls
 
-    private var controls: some View {
+    @ViewBuilder private var controls: some View {
+        if live != nil { movePicker } else { playbackControls }
+    }
+
+    private var playbackControls: some View {
         HStack(spacing: 8) {
             ctlButton(system: "arrow.counterclockwise", label: "Restart") { restart() }
             Button(action: toggle) {
@@ -354,6 +392,176 @@ struct ArenaReplayView: View {
         .accessibilityLabel(label)
     }
 
+    // MARK: Live: move picker
+
+    /// Your fighter's moves for the next round, with the turn timer. The move
+    /// your battle plan would pick is tagged PLAN.
+    @ViewBuilder private var movePicker: some View {
+        if let s = live {
+            let card = s.card(0)
+            let staNext = s.staminaNextRound(0)
+            let plan = s.planChoice(0)
+            VStack(spacing: 8) {
+                turnTimer
+                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow {
+                        moveButton(.strike, move: card.strike, stamina: staNext, plan: plan)
+                        moveButton(.utility, move: card.utility, stamina: staNext, plan: plan)
+                    }
+                    GridRow {
+                        moveButton(.useSpecial, move: card.special, stamina: staNext, plan: plan,
+                                   used: !s.specialAvailable(0))
+                        breathButton(plan: plan)
+                    }
+                }
+            }
+            .disabled(!awaitingPick)
+            .opacity(awaitingPick ? 1 : 0.4)
+            .animation(.easeInOut(duration: 0.2), value: awaitingPick)
+        }
+    }
+
+    private var turnTimer: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+            let left = awaitingPick ? max(0, pickDeadline.timeIntervalSince(ctx.date)) : 0
+            HStack(spacing: 10) {
+                Text(awaitingPick ? "YOUR MOVE" : "…")
+                    .arenaDisplay(15)
+                    .foregroundStyle(BattleTheme.gold)
+                LeanBar(fraction: left / turnSeconds, color: left < 5 ? BattleTheme.foe : BattleTheme.gold, height: 4)
+                Text(awaitingPick ? "\(Int(left.rounded(.up)))" : "")
+                    .arenaDisplay(15)
+                    .foregroundStyle(left < 5 ? BattleTheme.foe : BattleTheme.ink)
+                    .monospacedDigit()
+                    .frame(width: 22, alignment: .trailing)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(awaitingPick ? "Your move. \(Int(left.rounded(.up))) seconds left." : "Round playing")
+        }
+    }
+
+    private func moveButton(_ action: PlanAction, move: Move, stamina: Int, plan: PlanAction,
+                            used: Bool = false) -> some View {
+        let tired = stamina < move.stamina
+        let note = used ? "USED" : (tired ? "TOO TIRED" : "\(move.stamina) STA")
+        return moveFace(title: move.name, detail: moveDetail(move), note: note,
+                        special: move.isSpecial, plan: plan == action) { pick(action) }
+            .disabled(used || tired)
+            .opacity(used || tired ? 0.4 : 1)
+    }
+
+    private func breathButton(plan: PlanAction) -> some View {
+        moveFace(title: "Catch breath", detail: "Get stamina back", note: "FREE",
+                 special: false, plan: plan == .catchBreath) { pick(.catchBreath) }
+    }
+
+    private func moveFace(title: String, detail: String, note: String, special: Bool, plan: Bool,
+                          action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(title.uppercased())
+                        .arenaDisplay(19)
+                        .foregroundStyle(special ? BattleTheme.gold : BattleTheme.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Spacer(minLength: 0)
+                    if plan {
+                        Text("PLAN")
+                            .arenaFont(9, .heavy, .rounded)
+                            .tracking(1)
+                            .foregroundStyle(Color(hex: 0x04130C))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Lean(amount: 3).fill(BattleTheme.leaf))
+                    }
+                }
+                Text(detail)
+                    .arenaFont(11.5, .semibold, .rounded)
+                    .foregroundStyle(BattleTheme.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(note)
+                    .arenaFont(9.5, .bold, .rounded)
+                    .tracking(1)
+                    .foregroundStyle(BattleTheme.sta)
+            }
+            .padding(.leading, 14).padding(.trailing, 16).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 66, alignment: .leading)
+            .background(
+                Lean(amount: 8).fill(special ? BattleTheme.gold.opacity(0.12) : .white.opacity(0.07))
+                    .overlay(Lean(amount: 8).stroke(plan ? BattleTheme.leaf.opacity(0.7) : .clear, lineWidth: 1.5))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ArenaPress())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(plan ? "Your battle plan's pick" : "")
+    }
+
+    /// One short line on what a move does.
+    private func moveDetail(_ m: Move) -> String {
+        var parts: [String] = []
+        if m.power > 0 { parts.append("\(m.power) power") }
+        switch m.effect {
+        case .evade?:            parts.append("dodge hits")
+        case .guardUp(let v)?:   parts.append("blocks \(Int(v * 100))%")
+        case .stun?:             parts.append("dazes")
+        case .rally(let v)?:     parts.append("heals \(Int(v * 100))%")
+        case .drain?:            parts.append("saps stamina")
+        case nil:                break
+        }
+        if m.isSpecial { parts.append("once") }
+        let line = parts.joined(separator: " · ")
+        return line.prefix(1).uppercased() + line.dropFirst()
+    }
+
+    // MARK: Live: rounds
+
+    /// Wait for your pick, with the turn timer running. A dazed fighter has
+    /// no move to pick, so that round just plays.
+    private func awaitPick() {
+        playing = false; activeSide = nil
+        guard let s = live, !s.isOver else { finish(); return }
+        let name = s.fighters[0].name
+        if s.isDazed(0) {
+            typewrite("\(name) is dazed and can't move this round.")
+            driver = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1400))
+                if Task.isCancelled { return }
+                commit(nil)
+            }
+            return
+        }
+        typewrite(s.turn == 0 ? "Pick a move for \(name)." : "What will \(name) do?")
+        pickDeadline = Date().addingTimeInterval(turnSeconds)
+        awaitingPick = true
+        timerTask?.cancel()
+        timerTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(turnSeconds))
+            if Task.isCancelled || !awaitingPick { return }
+            // Out of time: the battle plan picks.
+            spawnBadge(side: 0, text: "PLAN", style: .blur)
+            commit(nil)
+        }
+    }
+
+    private func pick(_ action: PlanAction) {
+        guard awaitingPick else { return }
+        commit(action)
+    }
+
+    /// Play the next round with your pick (nil: your plan decides), then
+    /// watch it.
+    private func commit(_ action: PlanAction?) {
+        guard var s = live, !s.isOver else { return }
+        awaitingPick = false
+        timerTask?.cancel()
+        s.playRound([action, nil])
+        live = s
+        result = s.result
+        start()
+    }
+
     // MARK: Result screen
 
     private var banner: some View {
@@ -363,9 +571,12 @@ struct ArenaReplayView: View {
         let youLost = result.winner == 1
         let title = youWon ? "Victory" : (youLost ? "Tuckered out" : "Draw")
         let tint = youWon ? BattleTheme.leaf : (youLost ? BattleTheme.foe : BattleTheme.gold)
+        // Practice has no nap, so a loss there is just a loss.
+        let lostLine = live != nil ? "\(you.name) lost in \(result.turns) rounds" : "\(you.name) needs a nap"
         let sub = youWon ? "\(you.name) wins in \(result.turns) rounds"
-                : (youLost ? "\(you.name) needs a nap" : "\(result.turns) rounds, dead even")
+                : (youLost ? lostLine : "\(result.turns) rounds, dead even")
         let xp = BattleRoster.MatchOutcome(result).xp
+        let practice = live != nil
         return ZStack {
             MatchDayBackdrop(glow: tint)
             Color.black.opacity(0.25).ignoresSafeArea()
@@ -401,9 +612,9 @@ struct ArenaReplayView: View {
                 Spacer(minLength: 20)
 
                 HStack(alignment: .firstTextBaseline) {
-                    Text("+\(xp) XP").arenaDisplay(24).foregroundStyle(BattleTheme.ink)
+                    Text(practice ? "Practice" : "+\(xp) XP").arenaDisplay(24).foregroundStyle(BattleTheme.ink)
                     Spacer()
-                    Text("EARNED").arenaFont(11, .bold, .rounded).tracking(2).foregroundStyle(BattleTheme.muted)
+                    Text(practice ? "NO XP · NO NAP" : "EARNED").arenaFont(11, .bold, .rounded).tracking(2).foregroundStyle(BattleTheme.muted)
                 }
                 LeanBar(fraction: 1, color: BattleTheme.gold, height: 6).padding(.top, 8)
 
@@ -486,7 +697,7 @@ struct ArenaReplayView: View {
                 try? await Task.sleep(for: .milliseconds(Int(typeMs + dwell / speed)))
                 if Task.isCancelled { return }
             }
-            finish()
+            if let live, !live.isOver { awaitPick() } else { finish() }
         }
     }
 

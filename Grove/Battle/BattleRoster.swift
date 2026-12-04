@@ -68,6 +68,8 @@ final class BattleRoster {
         /// The rival's level (older matches: same as the fighter's) and animal.
         var oppLevel: Int? = nil
         var oppSpeciesID: String? = nil
+        /// The `BattleRules` version it was fought under (nil: before versioning, v1).
+        var rules: Int? = nil
         var hpFraction: Double     // the fighter's end HP fraction → nap length
         var outcome: MatchOutcome
         var resolvesAt: Date
@@ -77,7 +79,8 @@ final class BattleRoster {
         func replay() -> BattleResult {
             let f = BattleCard(name: fighter.name, type: fighter.type, archetype: fighter.archetype, level: level)
             let o = BattleCard(name: oppName, type: oppType, archetype: oppArchetype, level: oppLevel ?? level)
-            return simulate(f, plan.battlePlan, vs: o, .defaultPlan(for: oppArchetype), seed: seed)
+            return simulate(f, plan.battlePlan, vs: o, .defaultPlan(for: oppArchetype), seed: seed,
+                            rules: .version(rules))
         }
 
         var rivalPortrait: BattlePortrait {
@@ -105,13 +108,16 @@ final class BattleRoster {
         /// The friend's kind, so a match still shows their art if the friend
         /// can't be found later (released, or their data was reset).
         var fighterSpeciesID: String? = nil
+        /// The `BattleRules` version it was fought under (nil: before versioning, v1).
+        var rules: Int? = nil
 
         var won: Bool { outcome == .win }
 
         func replay() -> BattleResult {
             let f = BattleCard(name: fighterName, type: fighterType, archetype: fighterArchetype, level: level)
             let o = BattleCard(name: oppName, type: oppType, archetype: oppArchetype, level: oppLevel ?? level)
-            return simulate(f, plan.battlePlan, vs: o, .defaultPlan(for: oppArchetype), seed: seed)
+            return simulate(f, plan.battlePlan, vs: o, .defaultPlan(for: oppArchetype), seed: seed,
+                            rules: .version(rules))
         }
 
         var rivalPortrait: BattlePortrait {
@@ -294,6 +300,7 @@ final class BattleRoster {
                                      oppName: opponent.name, oppType: opponent.type,
                                      oppArchetype: opponent.archetype,
                                      oppLevel: opponentLevel, oppSpeciesID: opponent.speciesID,
+                                     rules: BattleRules.current.version,
                                      hpFraction: endHP / maxHP, outcome: MatchOutcome(result),
                                      resolvesAt: resolvesAt, settled: false, watched: false)
         }
@@ -335,7 +342,7 @@ final class BattleRoster {
                                           plan: pm.plan, oppName: pm.oppName, oppType: pm.oppType,
                                           oppArchetype: pm.oppArchetype, seed: pm.seed, outcome: pm.outcome,
                                           oppLevel: pm.oppLevel, oppSpeciesID: pm.oppSpeciesID,
-                                          fighterSpeciesID: c.speciesID))
+                                          fighterSpeciesID: c.speciesID, rules: pm.rules))
         }
         guard !newRecords.isEmpty else { return }
         for rec in newRecords.sorted(by: { $0.date < $1.date }) {

@@ -30,10 +30,12 @@ private struct Combatant {
     var stunned = false
     var stunImmuneTurns = 0
 
-    init(_ card: BattleCard, _ plan: BattlePlan) {
+    init(_ card: BattleCard, _ plan: BattlePlan, rules: BattleRules) {
         self.card = card
         self.plan = plan
-        self.maxHP = card.stats.hp * 3        // room so a fight breathes (6–14 turns)
+        // Room so a fight breathes. Move power is flat while HP grows with
+        // level, so the base keeps low-level fights from ending in two hits.
+        self.maxHP = rules.baseHP + card.stats.hp * 3
         self.maxStamina = card.stats.sta
         self.hp = maxHP
         self.stamina = maxStamina
@@ -49,6 +51,33 @@ private struct Combatant {
 /// number and the HP/stamina snapshot.
 private struct RawEvent { var kind: ReplayEvent.Kind; var text: String }
 
+// MARK: - Rules
+
+/// The balance numbers a match is fought under. Each match saves its version,
+/// so changing the numbers never changes how an earlier match replays, and
+/// both sides of a live fight must agree on it.
+public struct BattleRules: Hashable, Sendable {
+    public let version: Int
+    let baseHP: Int
+
+    /// Launch numbers: HP is 3× the HP stat, nothing more.
+    public static let v1 = BattleRules(version: 1, baseHP: 0)
+    /// +30 HP for everyone: a Level 2 fight runs ~5 rounds instead of ~3;
+    /// Level 20 barely moves (~9 → ~10).
+    public static let v2 = BattleRules(version: 2, baseHP: 30)
+    public static let current = v2
+
+    /// The rules a saved match was fought under. Matches saved before
+    /// versioning have none: v1. A version this build doesn't know (saved by
+    /// a newer build) falls back to the newest it does.
+    public static func version(_ v: Int?) -> BattleRules {
+        switch v {
+        case nil, 1?: return .v1
+        default:      return .current
+        }
+    }
+}
+
 // MARK: - Engine
 
 private let staminaRegen = 6
@@ -59,29 +88,57 @@ private let turnCap = 60
 /// result and log, every time and on every device.
 public func simulate(_ aCard: BattleCard, _ aPlan: BattlePlan,
                      vs bCard: BattleCard, _ bPlan: BattlePlan,
-                     seed: UInt64) -> BattleResult {
-    var rng = SeededRNG(seed: seed)
-    var c = [Combatant(aCard, aPlan), Combatant(bCard, bPlan)]
-    var events: [ReplayEvent] = []
+                     seed: UInt64, rules: BattleRules = .current) -> BattleResult {
+    var state = BattleState(aCard, aPlan, vs: bCard, bPlan, seed: seed, rules: rules)
+    while !state.isOver { state.playRound() }
+    return state.result
+}
 
-    // Stamp a batch of raw beats by one actor with the round and the state they left.
-    func record(_ raw: [RawEvent], actor: Int, round: Int) {
-        for r in raw {
-            events.append(ReplayEvent(round: round, actor: actor, kind: r.kind, text: r.text,
-                                      hpAfter: [c[0].hp, c[1].hp],
-                                      staminaAfter: [c[0].stamina, c[1].stamina]))
-        }
+/// A match in progress, one round at a time. Each round, each side either
+/// picks a move (a live fight) or leaves it to their battle plan (`nil`);
+/// a match where nobody picks is exactly `simulate`. The same cards, plans,
+/// seed and picks give the same fight on every device.
+public struct BattleState {
+    private var rng: SeededRNG
+    private var c: [Combatant]
+    public private(set) var events: [ReplayEvent] = []
+    /// The round last played (0 before the first).
+    public private(set) var turn = 0
+
+    public init(_ aCard: BattleCard, _ aPlan: BattlePlan,
+                vs bCard: BattleCard, _ bPlan: BattlePlan, seed: UInt64,
+                rules: BattleRules = .current) {
+        rng = SeededRNG(seed: seed)
+        c = [Combatant(aCard, aPlan, rules: rules), Combatant(bCard, bPlan, rules: rules)]
     }
 
-    func order() -> [Int] {
-        if c[0].card.stats.spd != c[1].card.stats.spd {
-            return c[0].card.stats.spd > c[1].card.stats.spd ? [0, 1] : [1, 0]
-        }
-        return rng.coin() ? [0, 1] : [1, 0]
+    // MARK: What a side can see and do
+
+    public var fighters: [Fighter] { [c[0].fighter, c[1].fighter] }
+    public var isOver: Bool { turn >= turnCap || c[0].hp <= 0 || c[1].hp <= 0 }
+    public func hp(_ side: Int) -> Int { c[side].hp }
+    public func stamina(_ side: Int) -> Int { c[side].stamina }
+    public func card(_ side: Int) -> BattleCard { c[side].card }
+    /// Whether `side`'s special is still unused. (It also needs the stamina.)
+    public func specialAvailable(_ side: Int) -> Bool { !c[side].specialUsed }
+    /// Stamina `side` will have when the next round starts (after the regen).
+    public func staminaNextRound(_ side: Int) -> Int { min(c[side].maxStamina, c[side].stamina + staminaRegen) }
+    /// Whether `side` loses their next move to a daze.
+    public func isDazed(_ side: Int) -> Bool { c[side].stunned }
+    /// What `side`'s battle plan would pick at the start of the next round.
+    public func planChoice(_ side: Int) -> PlanAction {
+        var me = c[side]
+        me.stamina = staminaNextRound(side)
+        return choose(me: me, foe: c[1 - side])
     }
 
-    var turn = 0
-    outer: while turn < turnCap {
+    // MARK: Playing
+
+    /// Play the next round. `choices[side]` is that side's move, or nil to let
+    /// their battle plan decide when they act. A pick also covers a bonus
+    /// move from speed in the same round.
+    public mutating func playRound(_ choices: [PlanAction?] = [nil, nil]) {
+        guard !isOver else { return }
         turn += 1
         c[0].stamina = min(c[0].maxStamina, c[0].stamina + staminaRegen)
         c[1].stamina = min(c[1].maxStamina, c[1].stamina + staminaRegen)
@@ -93,17 +150,17 @@ public func simulate(_ aCard: BattleCard, _ aPlan: BattlePlan,
                 c[side].stunned = false
                 c[side].stunImmuneTurns = 2  // shake it off — immune to stun for a couple turns
                 record([RawEvent(kind: .dazedSkip, text: "\(c[side].card.name) is dazed and skips a turn.")],
-                       actor: side, round: turn)
+                       actor: side)
                 continue
             }
             var me = c[side], foe = c[foeSide]
             if me.stunImmuneTurns > 0 { me.stunImmuneTurns -= 1 }
-            let action = choose(me: me, foe: foe)
+            let action = choices[side] ?? choose(me: me, foe: foe)
             var raw: [RawEvent] = []
             apply(action, me: &me, foe: &foe, rng: &rng, raw: &raw)
             c[side] = me; c[foeSide] = foe
-            record(raw, actor: side, round: turn)
-            if c[foeSide].hp <= 0 { break outer }
+            record(raw, actor: side)
+            if c[foeSide].hp <= 0 { return }
         }
         // Speed's real edge: the much faster occasionally act again.
         let fast = c[0].card.stats.spd >= c[1].card.stats.spd ? 0 : 1
@@ -114,26 +171,44 @@ public func simulate(_ aCard: BattleCard, _ aPlan: BattlePlan,
             var me = c[fast], foe = c[slow]
             if me.stunImmuneTurns > 0 { me.stunImmuneTurns -= 1 }
             var raw: [RawEvent] = [RawEvent(kind: .extraMove, text: "\(me.card.name) is a blur — an extra move!")]
-            apply(choose(me: me, foe: foe), me: &me, foe: &foe, rng: &rng, raw: &raw)
+            apply(choices[fast] ?? choose(me: me, foe: foe), me: &me, foe: &foe, rng: &rng, raw: &raw)
             c[fast] = me; c[slow] = foe
-            record(raw, actor: fast, round: turn)
+            record(raw, actor: fast)
         }
-        if c[0].hp <= 0 || c[1].hp <= 0 { break }
     }
 
-    let outcome: BattleResult.Outcome
-    let dead0 = c[0].hp <= 0, dead1 = c[1].hp <= 0
-    if dead0 && dead1 { outcome = .draw }
-    else if dead1 { outcome = .win(side: 0) }
-    else if dead0 { outcome = .win(side: 1) }
-    else {
-        let p0 = Double(c[0].hp) / Double(c[0].maxHP)
-        let p1 = Double(c[1].hp) / Double(c[1].maxHP)
-        outcome = abs(p0 - p1) < 0.02 ? .draw : .win(side: p0 > p1 ? 0 : 1)
+    /// The match so far (final once `isOver`).
+    public var result: BattleResult {
+        let outcome: BattleResult.Outcome
+        let dead0 = c[0].hp <= 0, dead1 = c[1].hp <= 0
+        if dead0 && dead1 { outcome = .draw }
+        else if dead1 { outcome = .win(side: 0) }
+        else if dead0 { outcome = .win(side: 1) }
+        else {
+            let p0 = Double(c[0].hp) / Double(c[0].maxHP)
+            let p1 = Double(c[1].hp) / Double(c[1].maxHP)
+            outcome = abs(p0 - p1) < 0.02 ? .draw : .win(side: p0 > p1 ? 0 : 1)
+        }
+        return BattleResult(outcome: outcome, turns: turn,
+                            fighters: fighters,
+                            events: events, log: events.map(\.text))
     }
-    return BattleResult(outcome: outcome, turns: turn,
-                        fighters: [c[0].fighter, c[1].fighter],
-                        events: events, log: events.map(\.text))
+
+    // Stamp a batch of raw beats by one actor with the round and the state they left.
+    private mutating func record(_ raw: [RawEvent], actor: Int) {
+        for r in raw {
+            events.append(ReplayEvent(round: turn, actor: actor, kind: r.kind, text: r.text,
+                                      hpAfter: [c[0].hp, c[1].hp],
+                                      staminaAfter: [c[0].stamina, c[1].stamina]))
+        }
+    }
+
+    private mutating func order() -> [Int] {
+        if c[0].card.stats.spd != c[1].card.stats.spd {
+            return c[0].card.stats.spd > c[1].card.stats.spd ? [0, 1] : [1, 0]
+        }
+        return rng.coin() ? [0, 1] : [1, 0]
+    }
 }
 
 // MARK: - Decision (walk the gambit list, first true rule fires)

@@ -19,6 +19,10 @@ struct BattlegroundsView: View {
     @Query(sort: \Catch.caughtAt, order: .reverse) private var catches: [Catch]
     @State private var tab = 0
     @State private var showPromote = false
+    #if DEBUG
+    /// `-GroveOpenFighter`: the first team member's fighter page, for tests.
+    @State private var devFighter: Catch?
+    #endif
     @State private var showIntro = false
     @AppStorage(BattleRoster.introSeenKey) private var introSeen = false
     @AppStorage(BattleRoster.setupDoneKey) private var setupDone = false
@@ -89,12 +93,16 @@ struct BattlegroundsView: View {
             // `-GroveSampleTrophies` fills in a few days of play.
             if LaunchFlag.once("-GroveSampleTrophies") { roster.devSampleTrophies() }
             if LaunchFlag.once("-GroveArenaTrophies") { tab = 2 }
+            if LaunchFlag.once("-GroveOpenFighter") { devFighter = team.first?.friend }
             #endif
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             roster.settleDueMatches(from: catches)
         }
         .sheet(isPresented: $showPromote) { PromotePickerSheet(candidates: promotable) }
+        #if DEBUG
+        .navigationDestination(item: $devFighter) { FighterCardView(friend: $0) }
+        #endif
     }
 
     // MARK: Battle tab
@@ -751,6 +759,7 @@ struct FighterCardView: View {
                                    xp: xpProgress)
                         .frame(maxWidth: .infinity)
                     planButton
+                    practiceButton
                 }
                 .padding()
                 .frame(maxWidth: 640)
@@ -814,6 +823,42 @@ struct FighterCardView: View {
         .buttonStyle(ArenaPress())
     }
 
+    /// A live practice fight (prototype): you pick each round's move against
+    /// a wild challenger near your level. No XP, no nap.
+    private var practiceButton: some View {
+        NavigationLink {
+            LazyView {
+                PracticeMatchView(friend: friend, level: level,
+                                  plan: roster.storedPlan(for: friend, archetype: contender.archetype))
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "hand.tap.fill")
+                    .arenaFont(16, .bold)
+                    .foregroundStyle(BattleTheme.leaf)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("PRACTICE LIVE")
+                        .arenaDisplay(20)
+                        .foregroundStyle(BattleTheme.ink)
+                    Text("Pick every move · no XP")
+                        .arenaFont(11, .bold, .rounded)
+                        .tracking(0.5)
+                        .textCase(.uppercase)
+                        .foregroundStyle(BattleTheme.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .arenaFont(13, .bold)
+                    .foregroundStyle(BattleTheme.muted)
+            }
+            .padding(.leading, 16).padding(.trailing, 24).padding(.vertical, 12)
+            .background(Slant(trail: 12).fill(BattleTheme.panel.opacity(0.92)))
+            .overlay(alignment: .leading) { Rectangle().fill(BattleTheme.leaf).frame(width: 3) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(ArenaPress())
+    }
+
     /// The pinned bottom bar: a fade over the scrolling card, the button and
     /// a line about the hidden rival.
     private var sendBar: some View {
@@ -853,6 +898,32 @@ struct FighterCardView: View {
             SendToBattleFace()
         }
         .buttonStyle(ArenaPress())
+    }
+}
+
+/// A live practice fight against a wild challenger near your level. The
+/// challenger is rolled once and kept: the view can be rebuilt while it
+/// opens, and each rebuild would otherwise roll someone new.
+private struct PracticeMatchView: View {
+    @State private var match: (state: BattleState, portraits: [BattlePortrait])
+
+    init(friend: Catch, level: Int, plan: StoredPlan) {
+        _match = State(initialValue: Self.roll(friend: friend, level: level, plan: plan))
+    }
+
+    var body: some View {
+        ArenaReplayView(live: match.state, portraits: match.portraits)
+    }
+
+    private static func roll(friend: Catch, level: Int, plan: StoredPlan) -> (BattleState, [BattlePortrait]) {
+        let seed = UInt64.random(in: 0 ..< UInt64.max)
+        let me = Contender.from(friend)
+        let rival = Contender.rival(near: level, avoiding: me.name, seed: seed)
+        let state = BattleState(me.card(level: level), plan.battlePlan,
+                                vs: rival.contender.card(level: rival.level),
+                                .defaultPlan(for: rival.contender.archetype), seed: seed)
+        let rivalArt = BattlePortrait(species: rival.contender.speciesID.flatMap(CreatureCatalog.species(for:)))
+        return (state, [BattlePortrait(friend: friend), rivalArt])
     }
 }
 
