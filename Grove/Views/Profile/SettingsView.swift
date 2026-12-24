@@ -43,7 +43,15 @@ struct SettingsContent: View {
             preferencesCard
             if let notes = ReleaseNotes.forVersion(AppUpdates.currentVersion) { whatsNewCard(notes) }
             if showsAbout { aboutCard }
+            #if DEBUG
+            developerCard
+            #endif
             dangerZone
+            VStack(spacing: 4) {
+                privacyFooter
+                versionLabel
+            }
+            .frame(maxWidth: .infinity)
         }
         .confirmationDialog("Erase everything?", isPresented: $showEraseConfirm, titleVisibility: .visible) {
             Button("Erase my whole Grove", role: .destructive) { eraseAll() }
@@ -222,6 +230,131 @@ struct SettingsContent: View {
             try? context.save()
         }
     }
+
+    // MARK: Version
+
+    /// Marketing version (e.g. "1.0"), read from the bundle so it never goes stale.
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    }
+
+    private var versionLabel: some View {
+        Text("Grove \(appVersion)")
+            .font(.system(.caption2, design: .rounded))
+            .foregroundStyle(Theme.ink.opacity(0.35))
+            .padding(.top, 4)
+    }
+
+    // MARK: Privacy — a quiet reassurance that the Grove is theirs alone
+
+    private var privacyFooter: some View {
+        VStack(spacing: 4) {
+            Label("Private by design", systemImage: "lock.shield.fill")
+                .font(.system(.footnote, design: .rounded, weight: .bold))
+                .foregroundStyle(Theme.ink.opacity(0.55))
+            Text("No account, no tracking, works offline. Your Grove stays on your devices and in your own iCloud.")
+                .font(.system(.caption, design: .rounded))
+                .foregroundStyle(Theme.ink.opacity(0.45))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(icon: String, title: String, tint: Color = Theme.accent) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 18))
+                .foregroundStyle(tint)
+                .frame(width: 26)
+            Text(title)
+                .font(.system(.body, design: .rounded, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.ink.opacity(0.25))
+        }
+        .padding()
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Developer tools (compiled out of release builds)
+
+
+    #if DEBUG
+    private var seedBinding: Binding<Bool> {
+        Binding(
+            get: { SeedData.isPresent(in: catches) },
+            set: { on in
+                if on { SeedData.fill(context: context) }
+                else { SeedData.clear(context: context) }
+            }
+        )
+    }
+
+    private var arenaCard: some View {
+        NavigationLink {
+            BattlegroundsView()
+        } label: {
+            row(icon: "bolt.shield.fill", title: "Battlegrounds")
+                .softCard()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var developerCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("DEVELOPER")
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .foregroundStyle(Theme.ink.opacity(0.4))
+                .padding(.leading, 6)
+
+            arenaCard
+
+            Toggle(isOn: seedBinding) {
+                HStack(spacing: 14) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 18))
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 26)
+                    Text("Sample Grove data")
+                        .font(.system(.body, design: .rounded, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                }
+            }
+            .tint(Theme.accent)
+            .padding()
+            .softCard()
+
+            feedbackTools
+        }
+    }
+
+    /// The rating prompt and notifications on demand.
+    private var feedbackTools: some View {
+        VStack(spacing: 0) {
+            Button { ReviewPrompt.shared.forceShow() } label: {
+                row(icon: "star.fill", title: "Ask for a rating (shows on Grove)")
+            }
+            Divider().padding(.leading, 56)
+            Button { NotificationManager.previewAll(catches: catches) } label: {
+                row(icon: "bell.badge.fill", title: "Preview notifications")
+            }
+            Divider().padding(.leading, 56)
+            Button {
+                AppUpdates.shared.resetForTesting()
+                ReviewPrompt.shared.resetForTesting()
+            } label: {
+                row(icon: "arrow.counterclockwise", title: "Reset updates & review prompt")
+            }
+        }
+        .buttonStyle(.plain)
+        .softCard()
+    }
+    #endif
 
     private func settingLabel(_ title: String, systemImage: String) -> some View {
         HStack(spacing: 14) {
