@@ -305,17 +305,10 @@ struct CatchResultView: View {
         }
     }
 
-    /// Details and Snap another as pills, with Done as a round, floating
-    /// check button beside them.
+    /// Snap another as a pill, with Done as a round, floating check button
+    /// beside it.
     private var actionButtons: some View {
         HStack(spacing: 10) {
-            NavigationLink {
-                GuideEntryView(friend: result.record)
-            } label: {
-                secondaryLabel("Details", systemImage: "book.closed.fill")
-            }
-            .buttonStyle(.plain)
-
             Button { dismiss() } label: {
                 secondaryLabel("Snap another", systemImage: "camera.fill")
             }
