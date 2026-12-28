@@ -20,3 +20,7 @@ xcuserdata/
 # Secrets / signing
 *.mobileprovision
 *.p12
+
+# Website deploy (local server details and backups)
+website/.deploy.env
+website/.backup/
